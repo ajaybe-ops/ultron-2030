@@ -1,0 +1,9 @@
+{
+  "name": "ultron-2030-site",
+  "private": true,
+  "type": "module",
+  "description": "Browser replay engine for ULTRON-2030 refusal decisions.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
