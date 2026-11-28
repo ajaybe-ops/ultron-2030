@@ -12,6 +12,9 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
+[project.scripts]
+ultron-fuse-build = "sensorium.build_fast_fusion:main"
+
 [tool.setuptools]
 packages = [
     "body",
@@ -27,9 +30,13 @@ packages = [
     "runtime.boot",
     "runtime.session",
     "runtime.tick",
+    "sensorium",
     "substrate",
     "substrate.format",
 ]
+
+[tool.setuptools.package-data]
+sensorium = ["*.c"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

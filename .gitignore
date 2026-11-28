@@ -11,3 +11,12 @@ run/
 htmlcov/
 .DS_Store
 Thumbs.db
+node_modules/
+sensorium/_fast_fusion.dll
+sensorium/_fast_fusion.dylib
+sensorium/_fast_fusion.so
+sensorium/_fast_fusion.obj
+*.obj
+*.lib
+*.exp
+*.pdb
