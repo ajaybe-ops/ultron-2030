@@ -11,3 +11,4 @@ run/
 htmlcov/
 .DS_Store
 Thumbs.db
+*.exe
