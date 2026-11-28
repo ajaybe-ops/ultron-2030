@@ -2,10 +2,12 @@
 
 An embodied, self-directed agent that generates its own goals from three intrinsic drives, commits to them under a time-bounded lease, and keeps a log it can replay byte for byte. It is not an assistant.
 
-![tests](https://img.shields.io/badge/tests-81%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-109%20passing-brightgreen)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![c](https://img.shields.io/badge/C-native%20fusion-blue)
+![wasm](https://img.shields.io/badge/WASM-replay%20engine-purple)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![status](https://img.shields.io/badge/status-foundation%20complete-orange)
+![status](https://img.shields.io/badge/status-phase%203-orange)
 
 ## The premise
 
@@ -26,15 +28,17 @@ Every system that has called itself Ultron, or JARVIS, or anything else with a c
 | `cortex/intention/` | Leases with `lease_until`, name-keyed success/abort tests, invariants, and action mapping. | implemented |
 | `cortex/ledger.py` | Negative knowledge: recurring failure signatures suppress candidates instead of lowering scores. | implemented |
 | `cortex/selfmodel/` | A self-model beyond the capability ledger. | not started |
-| `sensorium/fusion/` | A dedicated fusion stage. Fusion currently happens inside each body's `sense()`. | not started |
+| `sensorium/` | Inverse-variance channel fusion: a pure-Python reference, a ctypes C loop, and a WASM build of the same C for the browser. Values and variances are clamped, masks are merged, and the three implementations are byte-parity tested. | implemented |
+| `site/` | The browser replay engine: loads the WASM sensorium, fuses a `RefusalRecord`'s evidence channels, and renders the five-part refusal grammar. No HTML or CSS yet. | implemented |
+| `wasm/` | Emscripten-first build script for `sensorium/fast_fusion.c`, with zig and WAT fallbacks for machines without emcc. | implemented |
 | `negotiation/` | The refusal protocol specified in [docs/40-refusal.md](docs/40-refusal.md). | not started |
 | `runtime/tick/` | `agent_tick()`: sense → arbitrate → act → record. The real loop. | implemented |
 | `runtime/boot/` | Warm start: rebuilds the engine, ledger, drive states, and any live intention from the log. | implemented |
 | `runtime/session/` | `run_session()`: runs N ticks and persists tick, drive, and intention records. | implemented |
 | `lab/replay/` | Re-executes a session and asserts byte-identity; reports the first diverging tick and field. | implemented |
 | `lab/parity/` | Tensor-shape parity across replays and fresh bodies; `assert_agent_parity()` for agent sessions. | implemented |
-| `tests/` | 81 pytest tests, including a 200-tick loop and its byte-identical replay. | implemented |
-| `docs/` | Normative specifications: [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md). | specified |
+| `tests/` | 109 pytest tests, including a 200-tick loop, its byte-identical replay, and C/Python fusion parity. `site/` adds 5 Node tests for the WASM replay engine. | implemented |
+| `docs/` | Normative specifications: [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md), [60-sensorium.md](docs/60-sensorium.md). | specified |
 | `MANIFESTO.md`, `CONSTITUTION.md` | Normative prose: the premise and the invariants. | specified |
 
 ## Quick start
@@ -46,7 +50,12 @@ pip install -e ".[test]"
 python -m pytest -q
 ```
 
-No install is required to run the tests — `pythonpath` is set in `pyproject.toml` — but the command above also gives you the `pytest` entry point.
+No install is required to run the tests — `pythonpath` is set in `pyproject.toml` — but the command above also gives you the `pytest` entry point. To exercise the compiled fusion parity test locally, build the native library first:
+
+```bash
+python -m sensorium.build_fast_fusion
+python -m pytest -q tests/test_fusion.py
+```
 
 Then run the agent for 50 ticks with no user input:
 
@@ -73,6 +82,39 @@ for payload in payloads:
 ```
 
 The first line is `t=000 D2 REST -`: power is below its floor, so the homeostatic drive takes the body before curiosity gets a vote. By `t=006` D1 is observing cells. Nothing told it to.
+
+## Phase 3: one loop, three runtimes
+
+The sensorium is the first layer that is not Python-only. The arithmetic is
+small on purpose, because its job is to be identical everywhere:
+
+| Layer | Language | Purpose |
+|---|---|---|
+| `sensorium/fusion.py` | Python | The reference implementation. Readable, testable, always available. |
+| `sensorium/fast_fusion.c` | C | The hot loop for a Pi. Loaded through `ctypes`; no Python runtime dependency. |
+| `site/fast_fusion.wasm` | WebAssembly | The same C compiled for the browser replay engine. |
+| `site/replay.js` | JavaScript | Loads the WASM module, fuses a refusal record's evidence, renders the five-part grammar. |
+
+Build and verify each layer:
+
+```bash
+python -m sensorium.build_fast_fusion   # native library for ctypes
+bash wasm/build.sh                      # emcc, zig, or wat2wasm fallback
+node --test site                        # browser replay engine tests
+```
+
+The C build uses `-ffp-contract=off` (`/fp:precise` on MSVC) so a multiply and
+an add cannot be fused into an FMA. That is not a micro-optimisation; it is what
+keeps the last bit identical between Python, C, and WASM. `tests/test_fusion.py`
+compares the packed `(value, variance, mask)` bytes over a deterministic sweep.
+When no compiler is present, `fuse_fast()` falls back to the Python reference
+and the parity test is skipped rather than silently passing.
+
+The browser side is logic only. There is no HTML or CSS in this phase: the
+replay engine is a module that takes a `RefusalRecord`, fuses its evidence
+channels, and returns the normative five-part utterance described in
+[docs/40-refusal.md](docs/40-refusal.md). The detailed ABI and record shape are
+in [docs/60-sensorium.md](docs/60-sensorium.md).
 
 ## The loop
 
@@ -120,11 +162,10 @@ After that table, the point should be clear: this is not another JARVIS with a d
 
 ## What is not here yet, and why
 
-- **The refusal machine** (`negotiation/`). It requires a live intention to contradict. The intention layer landed in this build, so the refusal machine is next.
+- **The refusal machine** (`negotiation/`). It requires a live intention to contradict. The intention layer landed in this build, so the refusal machine is next. The browser replay engine already renders the five-part grammar from a `RefusalRecord`; the Python state machine that produces those records is not implemented yet.
 - **The Pi rig** (`body/embodiments/rig_pi/`). It needs hardware. The port is four methods wide so it can be added without touching the core.
-- **`sensorium/fusion/`**. Fusion works today, but it is local to each body's `sense()`. Extracting it is a refactor, not a new capability.
 - **The full self-model** (`cortex/selfmodel/`). The capability ledger records what fails. It does not yet answer questions about itself.
-- **Dialogue, voice, and UI.** The agent cannot speak. Refusals exist as a specification, not an utterance.
+- **Dialogue, voice, and UI.** The agent cannot speak. Refusals exist as a specification and a browser-side renderer, not as a spoken utterance.
 
 ## Build order, if you want to contribute
 

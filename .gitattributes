@@ -1,0 +1,20 @@
+# Keep the repository's line endings stable across Windows and Unix checkouts.
+* text=auto eol=lf
+
+# Tell GitHub Linguist what the Phase 3 stack is. Without these, a 500-byte
+# WASM artifact or a generated file can dominate the language bar and mislabel
+# the project as "JavaScript" or "WebAssembly" instead of a Python core with a
+# C hot loop and a browser replay client.
+*.py   text linguist-language=Python
+*.c    text linguist-language=C
+*.h    text linguist-language=C
+*.js   text linguist-language=JavaScript
+*.mjs  text linguist-language=JavaScript
+*.wat  text linguist-language=WebAssembly
+*.wasm binary linguist-detectable=false
+*.json text
+*.md   text
+*.sh   text eol=lf
+*.toml text
+*.yml  text
+*.yaml text

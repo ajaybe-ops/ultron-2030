@@ -5,8 +5,10 @@ before opening a pull request; they are short and they do not bend.
 
 ## Ground rules
 
-1. **Standard library and pytest only.** No runtime dependencies. If a change
-   needs a package, the change is wrong for this build step.
+1. **Standard library and pytest only for Python.** No Python runtime
+   dependencies. The C fusion loop is optional: a checkout without a compiler
+   must still pass every test through the pure-Python fallback. The browser
+   client is dependency-free JavaScript.
 2. **Every new behaviour gets a test.** A behaviour without a test is a claim
    without evidence, and this repository does not ship claims.
 3. **Replay must stay byte-identical.** Run `python -m pytest -q`. The 200-tick
@@ -28,6 +30,18 @@ before opening a pull request; they are short and they do not bend.
 ```bash
 python -m pytest -q
 ```
+
+Build and check the compiled sensorium, then the browser replay engine:
+
+```bash
+python -m sensorium.build_fast_fusion   # native ctypes library
+bash wasm/build.sh                      # emcc, zig, or wat2wasm
+node --test site
+```
+
+The C parity test is skipped when no native library is present. CI builds the
+library on Ubuntu and Windows, so a skipped parity test locally is not a pass
+for a release.
 
 To verify a specific recorded session:
 
@@ -66,12 +80,21 @@ Include the tick index, the field path, and the expected and actual values.
 `ReplayDivergence` carries all four. A divergence is a bug in the code that
 introduced it, never in the harness.
 
+## Adding a sensorium backend
+
+The reference arithmetic is `sensorium/fusion.py`. The C loop in
+`sensorium/fast_fusion.c` must perform the same operations in the same order,
+with floating-point contraction disabled. A backend is correct only when
+`tests/test_fusion.py` shows byte-identical output for the deterministic sweep;
+"close enough" is a replay divergence waiting to happen. The WASM module is
+built from the same C source and consumed by `site/replay.js`.
+
 ## Out of scope for now
 
-`negotiation/`, `body/embodiments/rig_pi/`, `sensorium/fusion/`, and
-`cortex/selfmodel/` are specified but not implemented. Pull requests that add
-them are welcome in that order; pull requests that add a fourth drive or a
-second embodiment before the refusal machine exists are premature.
+`negotiation/`, `body/embodiments/rig_pi/`, and `cortex/selfmodel/` are
+specified but not implemented. Pull requests that add them are welcome in that
+order; pull requests that add a fourth drive or a second embodiment before the
+refusal machine exists are premature.
 
 ## Commit messages
 
