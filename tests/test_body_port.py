@@ -121,3 +121,41 @@ def test_margins_stay_inside_the_unit_interval() -> None:
     assert isinstance(margins, Margins)
     for name, value in margins.as_dict().items():
         assert 0.0 <= value <= 1.0, name
+
+
+def test_margins_reject_out_of_range_values() -> None:
+    with pytest.raises(ValueError, match="power"):
+        Margins(
+            power=1.2,
+            thermal=1.0,
+            compute=1.0,
+            storage=1.0,
+            sensor_liveness=1.0,
+        )
+
+
+def test_blocked_move_reports_failure_and_does_not_move() -> None:
+    for seed in range(50):
+        body = GridWorld(seed=seed)
+        for dx, dy in ((1, 0), (0, 1)):
+            if body._world[dy * 10 + dx] > 0.5:
+                break
+        else:
+            continue
+        break
+    else:  # pragma: no cover - the grid always has a blocked neighbour
+        raise AssertionError("no blocked neighbour found in 50 seeds")
+
+    before = body.margins()
+    result = body.actuate({"verb": "MOVE", "dx": dx, "dy": dy})
+
+    assert result.ok is False
+    assert result.detail == "BLOCKED"
+    assert (body.x, body.y) == (0, 0)
+    assert body.margins().power < before.power
+
+
+def test_proximity_cell_uses_the_sensor_variance() -> None:
+    cell = GridWorld().sense().cell("proximity", PROXIMITY_SLOT)
+
+    assert cell.var == pytest.approx(0.0009)

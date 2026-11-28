@@ -7,6 +7,7 @@ a tunable that is scattered is a tunable that cannot be replayed.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, fields
 from typing import Any, Mapping
 
@@ -46,6 +47,12 @@ class ArbitrationConfig:
             raise ValueError("theta_preempt must exceed 1 to create hysteresis")
         if not (0.0 <= self.carry_bonus <= 1.0):
             raise ValueError("carry_bonus must be in [0, 1]")
+        for name in ("lambda_", "kappa", "theta_commit", "drift_cost_cap"):
+            value = float(getattr(self, name))
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0")
+        if self.refractory_ticks < 0:
+            raise ValueError("refractory_ticks must be >= 0")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

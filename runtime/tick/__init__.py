@@ -103,6 +103,11 @@ def _transition_events(
     events: list[dict[str, Any]] = []
     if before.check_success(tick, snapshot, margins):
         events.append(_event("completed", before, tick))
+    elif before.check_abort(tick, snapshot, margins):
+        # An expired or violated lease is an abort even when a new goal is
+        # acquired in the same round; calling that a preemption would hide the
+        # event that actually ended the commitment.
+        events.append(_event("aborted", before, tick))
     elif after is not None and after.goal != before.goal:
         events.append(_event("preempted", before, tick))
     else:
@@ -133,12 +138,17 @@ def agent_tick(
         action = intention.next_action(snapshot, margins)
 
     result = body.actuate(dict(action))
-    ledger.record(
-        action["verb"], result.ok, result.detail, tick_index, preconditions={}
-    )
-
     body_state = body.state_dict() if callable(getattr(body, "state_dict", None)) else None
     final = body.sense()
+    ledger.record(
+        action["verb"],
+        result.ok,
+        result.detail,
+        tick_index,
+        preconditions={},
+        t_mono=final.t_mono,
+        t_wall=final.t_wall,
+    )
 
     payload: dict[str, Any] = {
         "tick": int(tick_index),

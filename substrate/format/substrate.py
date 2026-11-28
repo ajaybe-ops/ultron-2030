@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -43,6 +45,11 @@ FORMAT = "SUBSTRATE-1"
 FORMAT_FILE = "FORMAT"
 SHARD_DIR = "shards"
 SUPERSEDED_SUFFIX = ".superseded.json"
+
+#: A shard name is store-owned. Provenance is caller data, so a name taken from
+#: a record must be validated before it is joined onto a path; otherwise a
+#: corrupted log could make compaction write outside `shards/`.
+_SHARD_NAME_RE = re.compile(r"(?:shard|compact)-\d{6}\.jsonl")
 
 REQUIRED_FIELDS: tuple[str, ...] = (
     "seq",
@@ -101,6 +108,9 @@ class Record:
         missing = [f for f in REQUIRED_FIELDS if f not in data]
         if missing:
             raise RecordError(f"record missing fields: {missing}")
+        extras = sorted(set(data) - set(REQUIRED_FIELDS))
+        if extras:
+            raise RecordError(f"record has unknown fields: {extras}")
         if not isinstance(data["provenance"], Mapping):
             raise RecordError("provenance must be a mapping")
         if not isinstance(data["payload"], Mapping):
@@ -109,14 +119,22 @@ class Record:
         if not kind:
             raise RecordError("kind must be non-empty")
         seq = int(data["seq"])
-        if seq < 0:
-            raise RecordError("seq must be >= 0")
+        if seq < 1:
+            raise RecordError("seq must be >= 1")
+        t_mono = float(data["t_mono"])
+        t_wall = float(data["t_wall"])
+        if not (math.isfinite(t_mono) and math.isfinite(t_wall)):
+            raise RecordError("t_mono and t_wall must be finite")
+        provenance = dict(data["provenance"])
+        shard = provenance.get("shard")
+        if shard is not None and not _SHARD_NAME_RE.fullmatch(str(shard)):
+            raise RecordError(f"invalid shard name in provenance: {shard!r}")
         return cls(
             seq=seq,
-            t_mono=float(data["t_mono"]),
-            t_wall=float(data["t_wall"]),
+            t_mono=t_mono,
+            t_wall=t_wall,
             kind=kind,
-            provenance=dict(data["provenance"]),
+            provenance=provenance,
             payload=dict(data["payload"]),
         )
 
@@ -187,12 +205,16 @@ class Substrate:
         """Drop an incomplete final write so the next append starts clean.
 
         Only unacknowledged bytes are removed: no record that `_scan` could
-        parse is touched, and no shard file disappears.
+        parse is touched, and no shard file disappears. Compaction strata are
+        written whole with `fsync`, so a torn line there is corruption and is
+        never truncated.
         """
-        paths = self._shard_paths()
-        if not paths:
+        append_shards = [
+            p for p in self._shard_paths() if p.name.startswith("shard-")
+        ]
+        if not append_shards:
             return
-        path = paths[-1]
+        path = append_shards[-1]
         raw = path.read_bytes()
         boundary = raw.rfind(b"\n")
         keep = boundary + 1 if boundary >= 0 else 0
@@ -242,7 +264,10 @@ class Substrate:
         if not isinstance(provenance, Mapping):
             raise RecordError("provenance must be a mapping")
         provenance = dict(provenance)
-        provenance.setdefault("shard", self._active_name)
+        # `shard` describes where the record actually lives. A caller does not
+        # get to choose it: a forged value would be joined onto a path during
+        # compaction and could escape the shard directory.
+        provenance["shard"] = self._active_name
         data["provenance"] = provenance
 
         stored = Record.from_dict(data)
@@ -258,13 +283,23 @@ class Substrate:
         return stored
 
     def _roll_over(self) -> None:
-        shards = [p for p in self._shard_paths() if p.name.startswith("shard-")]
-        index = len(shards)
+        index = self._next_index("shard-")
         self._active_name = f"shard-{index:06d}.jsonl"
         self._active_count = 0
         path = self._active_path()
-        path.touch(exist_ok=True)
+        path.touch(exist_ok=False)
         _fsync_path(path)
+
+    def _next_index(self, prefix: str) -> int:
+        """Return one past the highest existing numeric index for `prefix`."""
+        indices: list[int] = []
+        for path in self._shard_dir.glob(f"{prefix}*.jsonl"):
+            stem = path.name[len(prefix):-len(".jsonl")]
+            try:
+                indices.append(int(stem))
+            except ValueError:
+                continue
+        return max(indices, default=-1) + 1
 
     # ------------------------------------------------------------------- read
 
@@ -286,21 +321,30 @@ class Substrate:
     def _scan(self) -> tuple[list[Record], bool]:
         """Read every shard in order, tolerating a torn final line only at the end."""
         paths = self._shard_paths()
+        append_shards = [p for p in paths if p.name.startswith("shard-")]
+        tail = append_shards[-1] if append_shards else None
         out: list[Record] = []
         torn_seen = False
-        for position, path in enumerate(paths):
+        for path in paths:
             try:
                 records, torn = self._read_shard(path)
             except json.JSONDecodeError as exc:
                 raise CorruptionError(f"{path.name} is not valid JSONL") from exc
             if torn:
-                if position != len(paths) - 1:
+                if path != tail:
                     raise CorruptionError(
-                        f"{path.name} has a torn tail but is not the final shard"
+                        f"{path.name} has a torn tail but is not the final "
+                        "append shard"
                     )
                 torn_seen = True
             out.extend(records)
         out.sort(key=lambda r: r.seq)
+        seqs = [r.seq for r in out]
+        if seqs and seqs != list(range(1, len(seqs) + 1)):
+            raise CorruptionError(
+                "seq is not gap-free across shards; the log is missing or "
+                "duplicating a record"
+            )
         return out, torn_seen
 
     def read_all(self) -> list[Record]:
@@ -396,11 +440,19 @@ class Substrate:
         for record in candidates:
             survivors[_belief_key(record)] = record
 
+        # Validate every source shard name before writing anything. A corrupted
+        # or forged provenance must not be able to steer compaction outside
+        # `shards/`, and it must not leave a half-written stratum behind.
+        for record in candidates:
+            self._require_valid_shard_name(self._shard_of(record))
+
         t_mono = max((r.t_mono for r in self.read_all()), default=0.0) + 1e-6
         t_wall = max((r.t_wall for r in self.read_all()), default=0.0)
-        stratum = len(list(self._shard_dir.glob("compact-*.jsonl"))) + 1
-        name = f"compact-{stratum - 1:06d}.jsonl"
+        stratum_index = self._next_index("compact-")
+        stratum = stratum_index + 1
+        name = f"compact-{stratum_index:06d}.jsonl"
 
+        first_seq = self._next_seq
         written: list[Record] = []
         for offset, survivor in enumerate(sorted(survivors.values(), key=lambda r: r.seq)):
             seqs = sorted(
@@ -419,7 +471,7 @@ class Substrate:
             )
             written.append(
                 Record(
-                    seq=self._next_seq,
+                    seq=first_seq + offset,
                     t_mono=t_mono + offset * 1e-9,
                     t_wall=t_wall,
                     kind=kind,
@@ -427,17 +479,22 @@ class Substrate:
                     payload=copy.deepcopy(survivor.payload),
                 )
             )
-            self._next_seq += 1
 
         path = self._shard_dir / name
-        with path.open("wb") as handle:
+        with path.open("xb") as handle:
             for record in written:
                 handle.write(record.encode())
             handle.flush()
             os.fsync(handle.fileno())
 
+        self._next_seq = first_seq + len(written)
         self._mark_superseded(name, stratum, written[0].seq, written[-1].seq, candidates)
         return written
+
+    def _require_valid_shard_name(self, shard_name: str) -> None:
+        """Reject anything that is not a store-owned shard file name."""
+        if shard_name and not _SHARD_NAME_RE.fullmatch(shard_name):
+            raise RecordError(f"invalid shard name in provenance: {shard_name!r}")
 
     def _mark_superseded(
         self,
@@ -454,6 +511,7 @@ class Substrate:
         for shard_name, seqs in by_shard.items():
             if not shard_name:
                 continue
+            self._require_valid_shard_name(shard_name)
             marker = self._shard_dir / (shard_name + SUPERSEDED_SUFFIX)
             payload: dict[str, Any] = {
                 "format": FORMAT,

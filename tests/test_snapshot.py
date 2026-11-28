@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from body.embodiments.gridworld import PROXIMITY_SLOT, SLOT_COUNT, GridWorld
@@ -65,3 +67,27 @@ def test_misaligned_residual_is_rejected() -> None:
             cells=snapshot.cells,
             residual=snapshot.residual[:-1],
         )
+
+
+def test_duplicate_cell_addresses_are_rejected() -> None:
+    snapshot = GridWorld().sense()
+    cells = list(snapshot.cells)
+    cells[1] = replace(cells[0], value=0.25)
+
+    with pytest.raises(ValueError, match="unique"):
+        replace(snapshot, cells=tuple(cells))
+
+
+@pytest.mark.parametrize("field", ["value", "var", "observed_at", "freshness"])
+def test_non_finite_cell_fields_are_rejected(field: str) -> None:
+    cell = GridWorld().sense().cells[0]
+
+    with pytest.raises(ValueError, match=field):
+        replace(cell, **{field: float("nan")})
+
+
+def test_non_finite_residual_is_rejected() -> None:
+    snapshot = GridWorld().sense()
+
+    with pytest.raises(ValueError, match="residual"):
+        replace(snapshot, residual=(float("inf"),) + snapshot.residual[1:])

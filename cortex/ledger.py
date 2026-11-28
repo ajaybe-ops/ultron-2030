@@ -110,8 +110,18 @@ class CapabilityLedger:
         signature: str,
         tick: int,
         preconditions: Mapping[str, Any] | None = None,
+        *,
+        t_mono: float | None = None,
+        t_wall: float | None = None,
     ) -> Attempt:
-        """Index one attempt and, when attached, append it to the substrate."""
+        """Index one attempt and, when attached, append it to the substrate.
+
+        `t_mono`/`t_wall` are the body clocks at the moment of the attempt. The
+        tick index is not a clock: a body may run at any tick duration, so a
+        ledger record stamped with `tick` would sit in the wrong place in the
+        log and make as-of reads lie. Callers that have a snapshot pass its
+        timestamps; the tick fallback exists only for isolated unit tests.
+        """
         attempt = Attempt(
             verb=str(verb),
             ok=bool(ok),
@@ -121,10 +131,12 @@ class CapabilityLedger:
         )
         self._attempts.setdefault(attempt.verb, []).append(attempt)
         if self._substrate is not None:
+            recorded_mono = float(attempt.tick) if t_mono is None else float(t_mono)
+            recorded_wall = float(attempt.tick) if t_wall is None else float(t_wall)
             self._substrate.append(
                 {
-                    "t_mono": float(attempt.tick),
-                    "t_wall": float(attempt.tick),
+                    "t_mono": recorded_mono,
+                    "t_wall": recorded_wall,
                     "kind": "ledger",
                     "provenance": {
                         "rule": "ledger.attempt",

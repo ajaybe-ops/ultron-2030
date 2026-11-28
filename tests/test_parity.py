@@ -50,10 +50,9 @@ def test_width_mismatch_fails_loudly() -> None:
 
 def test_missing_residual_fails_loudly() -> None:
     snapshot = GridWorld().sense()
-    nulled = replace(snapshot, residual=(None,) + snapshot.residual[1:])
 
-    with pytest.raises(ParityError, match="residual"):
-        assert_structural_parity(snapshot, nulled)
+    with pytest.raises(ValueError, match="residual"):
+        replace(snapshot, residual=(None,) + snapshot.residual[1:])
 
 
 def test_slot_address_mismatch_fails_loudly() -> None:

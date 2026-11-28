@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, ClassVar, Mapping, Sequence
 
@@ -53,6 +54,19 @@ MARGIN_FIELDS: tuple[str, ...] = (
     "storage",
     "sensor_liveness",
 )
+
+
+def _finite(value: Any) -> bool:
+    """True when `value` is a real number that is neither NaN nor infinite.
+
+    `float(None)` raises `TypeError`, and a snapshot that contains a null
+    residual must be rejected as invalid data, not crash with an unrelated
+    exception from the numeric library.
+    """
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
 
 
 def modality_bit(name: str) -> int:
@@ -113,6 +127,9 @@ class Cell:
     def __post_init__(self) -> None:
         if self.slot < 0:
             raise ValueError("slot must be >= 0")
+        for name in ("value", "var", "observed_at", "freshness"):
+            if not math.isfinite(float(getattr(self, name))):
+                raise ValueError(f"{name} must be finite")
         if self.var < 0.0:
             raise ValueError("var must be >= 0")
         if not (0.0 <= self.freshness <= 1.0):
@@ -167,6 +184,9 @@ class Snapshot:
     def __post_init__(self) -> None:
         if self.seq < 0:
             raise ValueError("seq must be >= 0")
+        for name in ("t_mono", "t_wall"):
+            if not _finite(getattr(self, name)):
+                raise ValueError(f"{name} must be a finite number")
         if len(self.cells) != len(self.residual):
             raise ValueError(
                 "residual must align with cells: "
@@ -174,6 +194,12 @@ class Snapshot:
             )
         if not self.body_id:
             raise ValueError("body_id must be non-empty")
+        for value in self.residual:
+            if not _finite(value):
+                raise ValueError("residual entries must be finite numbers")
+        addresses = [(cell.frame, cell.slot) for cell in self.cells]
+        if len(set(addresses)) != len(addresses):
+            raise ValueError("cell addresses (frame, slot) must be unique")
 
     @property
     def width(self) -> int:
@@ -243,6 +269,12 @@ class Margins:
         "storage": 0.10,
         "sensor_liveness": 0.90,
     }
+
+    def __post_init__(self) -> None:
+        for name in MARGIN_FIELDS:
+            value = float(getattr(self, name))
+            if not math.isfinite(value) or not (0.0 <= value <= 1.0):
+                raise ValueError(f"{name} must be a finite value in [0, 1]")
 
     def as_dict(self) -> dict[str, float]:
         return {name: float(getattr(self, name)) for name in MARGIN_FIELDS}

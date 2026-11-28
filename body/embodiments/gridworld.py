@@ -130,11 +130,15 @@ class GridWorld(Body):
         return (raw / 1000.0 - 1.0) * _NOISE_AMPLITUDE
 
     def _proximity_value(self) -> float:
+        occupied = [
+            slot for slot in range(GRID_SLOTS) if self._world[slot] > 0.5
+        ]
+        if not occupied:
+            return 0.0
         nearest = min(
             self._chebyshev(self.x, self.y, slot % GRID_W, slot // GRID_W)
-            for slot in range(GRID_SLOTS)
-            if self._world[slot] > 0.5
-        ) if any(v > 0.5 for v in self._world) else GRID_W
+            for slot in occupied
+        )
         span = max(GRID_W - 1, 1)
         return _clamp(1.0 - nearest / span)
 
@@ -190,10 +194,10 @@ class GridWorld(Body):
 
             if observed:
                 value = _clamp(truth + self._noise(slot))
-                if distance == 0:
-                    var = 0.0004
-                elif slot == PROXIMITY_SLOT:
+                if slot == PROXIMITY_SLOT:
                     var = 0.0009
+                elif distance == 0:
+                    var = 0.0004
                 else:
                     var = 0.0004 + 0.0016 * (distance / SENSE_RADIUS)
                 freshness = 1.0
@@ -314,7 +318,7 @@ class GridWorld(Body):
         if blocked:
             self._burn(power=0.004 * steps, thermal=0.006 * steps)
             self.last_action = "MOVE_BLOCKED"
-            return True, "BLOCKED"
+            return False, "BLOCKED"
 
         self.x = target_x
         self.y = target_y

@@ -1,9 +1,15 @@
 """Warm start: rebuild the decision state from SUBSTRATE-1.
 
 Booting is not "start fresh and pretend nothing happened". The engine comes
-back with the drive states it had, the ledger it learned, and any intention
-whose lease has not run out. That is what makes a restart a pause rather than
-an amnesia.
+back with the drive states it had, the ledger it learned, and the intention it
+held at the end of the last tick. That is what makes a restart a pause rather
+than an amnesia.
+
+An intention whose lease has already run out is restored too, for exactly one
+round: the next `Engine.step` sees `lease_expired`, records the abort, charges
+the drive's release bookkeeping, and re-arbitrates. Dropping it at boot would
+make a resumed session behave differently from the same session replayed
+continuously, which is the one thing this project cannot allow.
 
 Nothing here re-derives state from the body. The body is the caller's problem;
 this module reads only the log.
@@ -55,12 +61,14 @@ def reconstruct(
     ticks = [record for record in records if record.kind == "tick"]
     if ticks:
         payload: dict[str, Any] = ticks[-1].payload
-        next_tick = int(payload.get("tick", 0)) + 1
         raw = payload.get("intention")
         if raw:
-            intention = Intention.from_dict(raw)
-            if intention.lease_until > next_tick:
-                engine.current = intention
+            # Restore the intention exactly as it stood at the end of the last
+            # tick, even if its lease has just expired. Dropping it here would
+            # skip the abort path in the next round and silently lose the
+            # release bookkeeping (refractory window, served count), which is
+            # enough to make a resumed session unreplayable.
+            engine.current = Intention.from_dict(raw)
 
     return engine
 

@@ -12,8 +12,11 @@ such as REST. `cost_vector` uses the same axis names as `Margins`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Mapping
+
+from body.types import MARGIN_FIELDS
 
 __all__ = ["Goal", "Target"]
 
@@ -47,7 +50,13 @@ class Goal:
             raise ValueError("latency must be >= 1 tick")
         if not (0.0 <= self.expected_information_gain <= 1.0):
             raise ValueError("expected_information_gain must be in [0, 1]")
-        for amount in self.cost_vector.values():
+        for name, amount in self.cost_vector.items():
+            if name not in MARGIN_FIELDS:
+                raise ValueError(
+                    f"unknown cost axis {name!r}; expected one of {MARGIN_FIELDS}"
+                )
+            if not math.isfinite(float(amount)):
+                raise ValueError("cost_vector entries must be finite")
             if amount < 0.0:
                 raise ValueError("cost_vector entries must be non-negative")
 

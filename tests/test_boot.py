@@ -45,7 +45,7 @@ def test_partially_completed_intention_is_resumed(
     assert more[0]["intention_events"] == []
 
 
-def test_expired_intention_is_not_resumed(
+def test_expired_intention_is_restored_then_released(
     tmp_path: Path, low_power_body: GridWorld
 ) -> None:
     path = tmp_path / "session"
@@ -56,4 +56,17 @@ def test_expired_intention_is_not_resumed(
 
     body = GridWorld.from_state(last["body_state"])
     engine, _ = boot(path, body)
-    assert engine.current is None
+    # Restored for exactly one round, so the next step runs the abort path and
+    # records the release bookkeeping a continuous session would have recorded.
+    assert engine.current is not None
+    assert engine.current.to_dict() == last["intention"]
+
+    more = run_session(path, body, 1)
+    events = more[0]["intention_events"]
+    assert events, "the expired lease must produce a release event"
+    assert events[0]["event"] in {"aborted", "completed"}
+    assert events[0]["lease_until"] == last["intention"]["lease_until"]
+
+    current = more[0]["intention"]
+    if current is not None:
+        assert current["lease_until"] > more[0]["tick"]

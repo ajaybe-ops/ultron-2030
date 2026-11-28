@@ -201,3 +201,82 @@ def test_seq_must_be_gap_free(sub_path: Path) -> None:
     store = Substrate(sub_path)
     with pytest.raises(RecordError):
         store.append({**_record(1.0), "seq": 7})
+
+
+def test_record_with_extra_field_is_rejected(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    with pytest.raises(RecordError, match="unknown fields"):
+        store.append({**_record(1.0), "extra": "not part of the schema"})
+
+
+def test_seq_zero_is_rejected(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    with pytest.raises(RecordError, match="seq"):
+        store.append({**_record(1.0), "seq": 0})
+
+
+def test_append_owns_the_shard_field(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    stored = store.append(
+        {
+            **_record(1.0),
+            "provenance": {"rule": "test", "shard": "../../escaped"},
+        }
+    )
+    assert stored.provenance["shard"] == "shard-000000.jsonl"
+    assert (sub_path / "shards" / "shard-000000.jsonl").exists()
+    assert not (sub_path.parent.parent / "escaped").exists()
+
+
+def test_forged_shard_name_in_a_log_is_rejected(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    store.append(_record(1.0, kind="belief", key="light", value=0.5))
+    shard = sub_path / "shards" / "shard-000000.jsonl"
+    data = json.loads(shard.read_text(encoding="utf-8").strip())
+    data["provenance"]["shard"] = "../../escaped"
+    shard.write_text(
+        json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RecordError, match="invalid shard name"):
+        Substrate(sub_path)
+    assert not (sub_path.parent.parent / "escaped.superseded.json").exists()
+
+
+def test_gap_in_seq_is_corruption(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    for t in (1.0, 2.0, 3.0):
+        store.append(_record(t))
+    shard = sub_path / "shards" / "shard-000000.jsonl"
+    lines = shard.read_text(encoding="utf-8").splitlines()
+    shard.write_text(lines[0] + "\n" + lines[2] + "\n", encoding="utf-8")
+
+    with pytest.raises(CorruptionError, match="gap-free"):
+        Substrate(sub_path)
+
+
+def test_non_finite_timestamps_are_rejected(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    store.append(_record(1.0))
+    shard = sub_path / "shards" / "shard-000000.jsonl"
+    shard.write_text(
+        shard.read_text(encoding="utf-8").replace('"t_mono":1.0', '"t_mono":NaN'),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RecordError, match="finite"):
+        Substrate(sub_path)
+
+
+def test_torn_compaction_stratum_is_corruption_not_truncated(sub_path: Path) -> None:
+    store = Substrate(sub_path)
+    store.append(_record(1.0, kind="belief", key="light", value=0.2))
+    store.compact("belief")
+    stratum = sorted((sub_path / "shards").glob("compact-*.jsonl"))[-1]
+    with stratum.open("ab") as handle:
+        handle.write(b'{"seq":99')
+
+    with pytest.raises(CorruptionError):
+        Substrate(sub_path)
+    assert stratum.read_bytes().endswith(b'{"seq":99')

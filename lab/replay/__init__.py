@@ -83,7 +83,7 @@ def _diff_path(expected: Any, actual: Any, prefix: str = "") -> tuple[str, Any, 
                 return path, exp, act
         return "", expected, actual
     if expected != actual:
-        return prefix, expected, actual
+        return prefix or "<root>", expected, actual
     return "", expected, actual
 
 
@@ -134,6 +134,12 @@ class Replay:
         return session, ticks
 
     def _bounds(self) -> tuple[int, int]:
+        """Return the record-index window to replay.
+
+        `tick_range` selects positions in the tick record list, not payload
+        tick numbers, because a resumed or non-zero-start session makes those
+        two values differ.
+        """
         last = len(self._ticks) - 1
         if self.tick_range is None:
             return 0, last
@@ -229,8 +235,14 @@ class Replay:
 
         for index in range(lo, hi + 1):
             body = self._body_for(body_state, class_name)
-            produced = agent_tick(engine, body, ledger, index)
-            yield index, self._ticks[index].payload, produced
+            expected = self._ticks[index].payload
+            # The payload tick, not the record position. A body may start at a
+            # non-zero tick, and a session may be resumed; both make the two
+            # numbers disagree, and using the position would replay the wrong
+            # instant.
+            tick_no = int(expected.get("tick", index))
+            produced = agent_tick(engine, body, ledger, tick_no)
+            yield index, expected, produced
             body_state = produced["body_state"]
 
     def _run_agent(self) -> bytes:
@@ -238,7 +250,8 @@ class Replay:
         for index, expected, produced in self._iter_agent():
             if canonical_bytes(expected) != canonical_bytes(produced):
                 field, exp, act = _diff_path(expected, produced)
-                raise ReplayDivergence(index, field, exp, act)
+                tick_no = int(expected.get("tick", index))
+                raise ReplayDivergence(tick_no, field, exp, act)
             out.append(canonical_bytes(produced))
         return b"\n".join(out)
 

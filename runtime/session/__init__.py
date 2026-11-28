@@ -126,6 +126,17 @@ def run_session(
     if not any(record.kind == "session" for record in substrate.read_all()):
         _write_header(substrate, body, chosen)
 
+    ticks = [record for record in substrate.read_all() if record.kind == "tick"]
+    if ticks:
+        expected = int(ticks[-1].payload.get("tick", 0)) + 1
+        actual = getattr(body, "tick", None)
+        if actual is not None and int(actual) != expected:
+            raise ValueError(
+                f"body is at tick {int(actual)} but the log expects {expected}; "
+                "reconstruct the body from the last recorded body_state before "
+                "resuming"
+            )
+
     engine, ledger = boot_from(substrate, body, chosen)
 
     payloads: list[dict[str, Any]] = []
