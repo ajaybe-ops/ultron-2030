@@ -179,3 +179,10 @@ def test_homeostatic_urgency_rises_as_power_falls() -> None:
     relaxed = homeostatic.urgency(snap, mid_power, CapabilityLedger(), DriveState())
     assert urgent > relaxed
 
+
+def test_homeostatic_urgency_is_zero_when_all_margins_are_healthy() -> None:
+    value = homeostatic.urgency(
+        snapshot([cell(0)]), healthy(), CapabilityLedger(), DriveState()
+    )
+    assert value == pytest.approx(0.0)
+
