@@ -166,3 +166,16 @@ def test_refractory_window_halves_urgency() -> None:
     half = damped._urgencies(snap, margins, CapabilityLedger(), 0)["D2"]
     assert raw == pytest.approx(0.7)
     assert half == pytest.approx(0.35)
+
+def test_homeostatic_urgency_rises_as_power_falls() -> None:
+    low_power = Margins(
+        power=0.3, thermal=1.0, compute=1.0, storage=1.0, sensor_liveness=1.0
+    )
+    mid_power = Margins(
+        power=0.6, thermal=1.0, compute=1.0, storage=1.0, sensor_liveness=1.0
+    )
+    snap = snapshot([cell(0)])
+    urgent = homeostatic.urgency(snap, low_power, CapabilityLedger(), DriveState())
+    relaxed = homeostatic.urgency(snap, mid_power, CapabilityLedger(), DriveState())
+    assert urgent > relaxed
+

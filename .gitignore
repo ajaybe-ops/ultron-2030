@@ -20,3 +20,4 @@ sensorium/_fast_fusion.obj
 *.lib
 *.exp
 *.pdb
+*.exe
