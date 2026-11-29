@@ -82,19 +82,20 @@ introduced it, never in the harness.
 
 ## Adding a sensorium backend
 
-The reference arithmetic is `sensorium/fusion.py`. The C loop in
+The reference merge is `sensorium/fusion/merge.py`. The C loop in
 `sensorium/fast_fusion.c` must perform the same operations in the same order,
 with floating-point contraction disabled. A backend is correct only when
-`tests/test_fusion.py` shows byte-identical output for the deterministic sweep;
-"close enough" is a replay divergence waiting to happen. The WASM module is
-built from the same C source and consumed by `site/replay.js`.
+`tests/test_fast_fusion.py` shows byte-identical output for the deterministic
+sweep; "close enough" is a replay divergence waiting to happen. The WASM module
+is built from the same C source and consumed by `site/replay.js`.
 
 ## Out of scope for now
 
-`negotiation/`, `body/embodiments/rig_pi/`, and `cortex/selfmodel/` are
-specified but not implemented. Pull requests that add them are welcome in that
-order; pull requests that add a fourth drive or a second embodiment before the
-refusal machine exists are premature.
+Refusal override and withdrawal (`negotiation/`), the Pi rig
+(`body/embodiments/rig_pi/`), and the dialogue layer are specified but not
+implemented. Pull requests that add them are welcome in that order; pull
+requests that add a fourth drive or a second embodiment before the refusal
+machine's override path exists are premature.
 
 ## Commit messages
 

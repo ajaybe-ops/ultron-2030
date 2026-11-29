@@ -1,16 +1,21 @@
 /**
  * replay.js — the browser's deterministic replay engine.
  *
- * A `RefusalRecord` is the JSON shape produced by the refusal protocol
- * (docs/40-refusal.md). It carries the channels the body used as evidence.
- * This module fuses those channels with the WASM sensorium, then renders the
- * normative five-part utterance:
+ * A `RefusalRecord` is the JSON shape produced by `negotiation.state`
+ * (docs/40-refusal.md §3). It carries the state, subject, reason, alternative,
+ * counter-offer, and the evidence the refusal machine used. This module renders
+ * the same five-part utterance as `RefusalRecord.utterance()`:
  *
- *   STATE · INVARIANT or CAPABILITY · EVIDENCE · ALTERNATIVE · COUNTER-OFFER
+ *   STATE · SUBJECT · EVIDENCE (reason + timestamp) · ALTERNATIVE · COUNTER-OFFER
  *
- * The arithmetic is the same inverse-variance merge as `sensorium/fusion.py`.
+ * When a record carries an `evidence.channels` array — the sensorium extension
+ * used by the Pi and by replay fixtures — the channels are merged with the
+ * WebAssembly inverse-variance loop before the utterance is rendered. The
+ * merged cell is returned alongside the grammar; it does not alter the five
+ * parts, so the browser string stays byte-identical to the Python one.
+ *
  * If the WASM artifact is missing, the module falls back to an identical pure
- * JavaScript loop so the replay button still works in a fresh checkout.
+ * JavaScript merge so a fresh checkout still works.
  */
 
 import { loadFusion } from "./fast_fusion.js";
@@ -26,12 +31,13 @@ function clamp(value, low, high) {
 }
 
 /**
- * The reference loop. Keep the operation order identical to fusion.py.
+ * The reference merge. Keep the operation order identical to
+ * `sensorium/fusion/merge.py`.
  * @param {number[]} values
  * @param {number[]} variances
  * @param {number[]} masks
  */
-export function fuseReference(values, variances, masks) {
+export function mergeReference(values, variances, masks) {
   const count = values.length;
   if (variances.length !== count || masks.length !== count) {
     throw new Error("values, variances, and masks must have the same length");
@@ -89,110 +95,67 @@ function channelsToArrays(channels) {
 }
 
 /**
- * Fuse channels through WASM when it is available, else the reference loop.
+ * Merge channels through WASM when it is available, else the reference loop.
  * @param {Array<{value:number, variance:number, mask:number}|number[]>} channels
  */
-export async function fuseChannels(channels) {
+export async function mergeChannels(channels) {
   const { values, variances, masks } = channelsToArrays(channels);
   try {
     const fusion = await loadFusion();
-    const result = fusion.fuse(values, variances, masks);
+    const result = fusion.merge(values, variances, masks);
     return { ...result, backend: "wasm" };
   } catch {
-    return fuseReference(values, variances, masks);
+    return mergeReference(values, variances, masks);
   }
 }
 
-function formatNumber(value) {
-  if (!Number.isFinite(value)) return "NaN";
-  const fixed = Number(value).toFixed(6);
-  return fixed.replace(/\.?0+$/, "") || "0";
+function tickText(tick) {
+  const number = Number(tick);
+  if (!Number.isFinite(number)) return "0";
+  return String(Math.trunc(number));
 }
 
-function targetText(target) {
-  if (target === null || target === undefined) return "-";
-  if (Array.isArray(target)) return `${target[0]}:${target[1]}`;
-  if (typeof target === "object") {
-    return `${target.frame ?? "?"}:${target.slot ?? "?"}`;
-  }
-  return String(target);
-}
-
-function actionText(action) {
-  if (action === null || action === undefined) return "REST";
-  if (typeof action === "string") return action;
-  const verb = action.verb ?? "REST";
-  return action.target === null || action.target === undefined
-    ? String(verb)
-    : `${verb} ${targetText(action.target)}`;
-}
-
-function counterText(counter) {
-  if (counter === null || counter === undefined) return "none";
-  if (typeof counter === "string") return counter;
-  const parts = [];
-  if (counter.kind !== undefined) parts.push(String(counter.kind));
-  if (counter.at_tick !== undefined) parts.push(`tick=${formatNumber(counter.at_tick)}`);
-  if (counter.at_t_wall !== undefined) {
-    parts.push(`wall=${formatNumber(counter.at_t_wall)}`);
-  }
-  if (counter.condition !== undefined) parts.push(String(counter.condition));
-  return parts.length ? parts.join(" ") : "none";
-}
-
-function invariantText(record) {
-  if (record.invariant && record.invariant.name) {
-    const floor = record.invariant.floor;
-    return floor === undefined
-      ? String(record.invariant.name)
-      : `${record.invariant.name} >= ${formatNumber(floor)}`;
-  }
-  if (record.capability) return `capability ${record.capability}`;
-  return "UNMODELABLE";
-}
-
-function evidenceText(record, fused) {
-  const evidence = record.evidence ?? {};
-  const value = fused ? fused.value : evidence.value;
-  const variance = fused ? fused.variance : evidence.variance;
-  const bits = [];
-  if (value !== undefined) bits.push(`value=${formatNumber(value)}`);
-  if (variance !== undefined) bits.push(`var=${formatNumber(variance)}`);
-  if (evidence.t_mono !== undefined) bits.push(`t=${formatNumber(evidence.t_mono)}`);
-  if (evidence.t_wall !== undefined) bits.push(`wall=${formatNumber(evidence.t_wall)}`);
-  if (evidence.signature !== undefined) bits.push(`signature=${evidence.signature}`);
-  return bits.length ? bits.join(" ") : "no evidence";
+function channelsOf(record) {
+  const channels = record?.evidence?.channels;
+  return Array.isArray(channels) && channels.length > 0 ? channels : null;
 }
 
 /**
- * Render the five-part grammar. Every part is always present; omission is a bug.
+ * Render the five-part grammar from a RefusalRecord.
+ *
+ * This mirrors `RefusalRecord.utterance()` exactly:
+ *   state · subject · reason at tick N · alternative · counter_offer
+ *
+ * Every part is always present. An absent field renders as the empty string,
+ * matching `RefusalRecord.from_dict`'s defaults, rather than being omitted.
  * @param {object} record
- * @param {{value:number, variance:number, mask:number}|null} fused
  */
-export function formatRefusal(record, fused = null) {
+export function formatRefusal(record) {
   const parts = [
-    String(record.state ?? "REFUSING"),
-    invariantText(record),
-    evidenceText(record, fused),
-    actionText(record.alternative),
-    counterText(record.counter_offer),
+    String(record?.state ?? ""),
+    String(record?.subject ?? ""),
+    `${String(record?.reason ?? "")} at tick ${tickText(record?.tick)}`,
+    String(record?.alternative ?? ""),
+    String(record?.counter_offer ?? ""),
   ];
   return parts.join(GRAMMAR_SEPARATOR);
 }
 
 /**
- * Replay one refusal decision: fuse its evidence, then render the grammar.
+ * Replay one refusal decision: merge its evidence channels when present, then
+ * render the normative five-part utterance.
  * @param {object} record a RefusalRecord
  */
 export async function replayRefusal(record) {
-  const channels = record?.evidence?.channels ?? [];
-  const fused = channels.length ? await fuseChannels(channels) : null;
-  const grammar = formatRefusal(record, fused);
+  const channels = channelsOf(record);
+  const merged = channels ? await mergeChannels(channels) : null;
+  const grammar = formatRefusal(record);
   return {
     grammar,
-    fused,
-    backend: fused?.backend ?? "none",
     parts: grammar.split(GRAMMAR_SEPARATOR),
+    merged,
+    backend: merged?.backend ?? "none",
+    outcome: record?.outcome ?? null,
   };
 }
 

@@ -19,8 +19,9 @@ node --test site
 
 The checked-in `site/fast_fusion.wasm` was built from the C source with zig.
 The ABI is one exported `memory` and `u2030_fuse` (or `_u2030_fuse` under
-Emscripten). See [docs/60-sensorium.md](../docs/60-sensorium.md) for the
-operation order and the floating-point rules.
+Emscripten); the symbol is the inverse-variance channel merge. See
+[docs/70-sensorium.md](../docs/70-sensorium.md) for the operation order and the
+floating-point rules.
 
 `python wasm/build_fallback.py` is the Windows-friendly equivalent. Set
 `ULTRON_ZIG` to a zig executable if it is not on `PATH`; otherwise it looks for

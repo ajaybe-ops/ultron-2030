@@ -1,6 +1,9 @@
-"""Pure-Python fusion: the reference implementation every backend must match.
+"""Inverse-variance channel merging: the reference every backend must match.
 
-The operation is deliberately small and total:
+This is the narrow half of fusion. `sensorium.fusion.stage` assembles one
+named perception vector from a body's readings; this module answers a different
+question: when several noisy observations describe the same slot, what is the
+best single estimate? The operation is deliberately small and total:
 
 1. Clamp each channel's value to `[0, 1]` and its variance to
    `[0, VAR_CEILING]`. A sensor that reports outside its declared range is
@@ -23,7 +26,13 @@ import math
 from dataclasses import dataclass
 from typing import Sequence
 
-__all__ = ["FusedCell", "VAR_CEILING", "VAR_EPS", "fuse", "fuse_arrays"]
+__all__ = [
+    "FusedCell",
+    "VAR_CEILING",
+    "VAR_EPS",
+    "merge",
+    "merge_channels",
+]
 
 #: Variance floor. A zero-variance channel would otherwise divide by zero.
 VAR_EPS = 1e-9
@@ -52,7 +61,11 @@ def _clamp(value: float, low: float, high: float) -> float:
     return value
 
 
-def _validate(values: Sequence[float], variances: Sequence[float], masks: Sequence[int]) -> int:
+def _validate(
+    values: Sequence[float],
+    variances: Sequence[float],
+    masks: Sequence[int],
+) -> int:
     count = len(values)
     if len(variances) != count or len(masks) != count:
         raise ValueError(
@@ -76,12 +89,12 @@ def _validate(values: Sequence[float], variances: Sequence[float], masks: Sequen
     return count
 
 
-def fuse_arrays(
+def merge_channels(
     values: Sequence[float],
     variances: Sequence[float],
     masks: Sequence[int],
 ) -> FusedCell:
-    """Fuse aligned arrays. This is the shape the C ABI and the WASM export use."""
+    """Merge aligned arrays. This is the shape the C ABI and WASM export use."""
     count = _validate(values, variances, masks)
     if count == 0:
         return FusedCell(value=0.5, variance=VAR_CEILING, mask=0)
@@ -104,8 +117,8 @@ def fuse_arrays(
     )
 
 
-def fuse(channels: Sequence[object]) -> FusedCell:
-    """Fuse `(value, variance, mask)` triples or objects with those attributes."""
+def merge(channels: Sequence[object]) -> FusedCell:
+    """Merge `(value, variance, mask)` triples or objects with those attributes."""
     values: list[float] = []
     variances: list[float] = []
     masks: list[int] = []
@@ -119,4 +132,4 @@ def fuse(channels: Sequence[object]) -> FusedCell:
         values.append(float(value))
         variances.append(float(variance))
         masks.append(int(mask))
-    return fuse_arrays(values, variances, masks)
+    return merge_channels(values, variances, masks)

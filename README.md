@@ -2,7 +2,8 @@
 
 An embodied, self-directed agent that generates its own goals from three intrinsic drives, commits to them under a time-bounded lease, and keeps a log it can replay byte for byte. It is not an assistant.
 
-![tests](https://img.shields.io/badge/tests-109%20passing-brightgreen)
+<!-- Test status comes from the ci.yml workflow; it is not hand-maintained. -->
+[![ci](https://github.com/ajaybe-ops/ultron-2030/actions/workflows/ci.yml/badge.svg)](https://github.com/ajaybe-ops/ultron-2030/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![c](https://img.shields.io/badge/C-native%20fusion-blue)
 ![wasm](https://img.shields.io/badge/WASM-replay%20engine-purple)
@@ -27,18 +28,19 @@ Every system that has called itself Ultron, or JARVIS, or anything else with a c
 | `cortex/arbitration/` | Scoring, affordance and viability filters, asymmetric commit/preempt thresholds, DRIFT, and the VITAL override. | implemented |
 | `cortex/intention/` | Leases with `lease_until`, name-keyed success/abort tests, invariants, and action mapping. | implemented |
 | `cortex/ledger.py` | Negative knowledge: recurring failure signatures suppress candidates instead of lowering scores. | implemented |
-| `cortex/selfmodel/` | A self-model beyond the capability ledger. | not started |
-| `sensorium/` | Inverse-variance channel fusion: a pure-Python reference, a ctypes C loop, and a WASM build of the same C for the browser. Values and variances are clamped, masks are merged, and the three implementations are byte-parity tested. | implemented |
-| `site/` | The browser replay engine: loads the WASM sensorium, fuses a `RefusalRecord`'s evidence channels, and renders the five-part refusal grammar. No HTML or CSS yet. | implemented |
+| `cortex/selfmodel/` | Attempt memory: `CAPABILITY_PRESENT`/`ABSENT` with recency-weighted confidence, persisted and replayed. | implemented |
+| `sensorium/fusion/` | One timestamped vector from occupancy, surprise, viability, presence, and audio; gridworld and Pi adapters share the shape. | implemented |
+| `sensorium/fusion/merge.py` | Inverse-variance merging of several observations of one slot: a pure-Python reference, a ctypes C loop, and a WASM build of the same C for the browser. Values and variances are clamped, masks are merged, and all three are byte-parity tested. | implemented |
+| `site/` | The browser replay engine: loads the WASM sensorium, replays a `RefusalRecord`, and renders the same five-part utterance as `RefusalRecord.utterance()`. No HTML or CSS yet. | implemented |
 | `wasm/` | Emscripten-first build script for `sensorium/fast_fusion.c`, with zig and WAT fallbacks for machines without emcc. | implemented |
-| `negotiation/` | The refusal protocol specified in [docs/40-refusal.md](docs/40-refusal.md). | not started |
+| `negotiation/` | The refusal protocol: pure four-way decision, persisted state machine, structured record, byte-identical replay. | implemented |
 | `runtime/tick/` | `agent_tick()`: sense → arbitrate → act → record. The real loop. | implemented |
 | `runtime/boot/` | Warm start: rebuilds the engine, ledger, drive states, and any live intention from the log. | implemented |
 | `runtime/session/` | `run_session()`: runs N ticks and persists tick, drive, and intention records. | implemented |
 | `lab/replay/` | Re-executes a session and asserts byte-identity; reports the first diverging tick and field. | implemented |
 | `lab/parity/` | Tensor-shape parity across replays and fresh bodies; `assert_agent_parity()` for agent sessions. | implemented |
-| `tests/` | 109 pytest tests, including a 200-tick loop, its byte-identical replay, and C/Python fusion parity. `site/` adds 5 Node tests for the WASM replay engine. | implemented |
-| `docs/` | Normative specifications: [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md), [60-sensorium.md](docs/60-sensorium.md). | specified |
+| `tests/` | Pytest suite, including a 200-tick loop, its byte-identical replay, the refusal machine, the self-model, layered parity, and C/Python merge parity. `site/` adds Node tests for the WASM replay engine. | implemented |
+| `docs/` | Normative specifications: [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md), [60-selfmodel.md](docs/60-selfmodel.md), [70-sensorium.md](docs/70-sensorium.md). | specified |
 | `MANIFESTO.md`, `CONSTITUTION.md` | Normative prose: the premise and the invariants. | specified |
 
 ## Quick start
@@ -54,7 +56,7 @@ No install is required to run the tests — `pythonpath` is set in `pyproject.to
 
 ```bash
 python -m sensorium.build_fast_fusion
-python -m pytest -q tests/test_fusion.py
+python -m pytest -q tests/test_fast_fusion.py
 ```
 
 Then run the agent for 50 ticks with no user input:
@@ -85,15 +87,17 @@ The first line is `t=000 D2 REST -`: power is below its floor, so the homeostati
 
 ## Phase 3: one loop, three runtimes
 
-The sensorium is the first layer that is not Python-only. The arithmetic is
-small on purpose, because its job is to be identical everywhere:
+The sensorium is the first layer that is not Python-only. It has two operations:
+perception fusion (`sensorium/fusion/stage.py`, the named vector) and channel
+merge (`sensorium/fusion/merge.py`, the inverse-variance estimate for one slot).
+The merge is the arithmetic that is identical everywhere:
 
 | Layer | Language | Purpose |
 |---|---|---|
-| `sensorium/fusion.py` | Python | The reference implementation. Readable, testable, always available. |
+| `sensorium/fusion/merge.py` | Python | The reference merge. Readable, testable, always available. |
 | `sensorium/fast_fusion.c` | C | The hot loop for a Pi. Loaded through `ctypes`; no Python runtime dependency. |
 | `site/fast_fusion.wasm` | WebAssembly | The same C compiled for the browser replay engine. |
-| `site/replay.js` | JavaScript | Loads the WASM module, fuses a refusal record's evidence, renders the five-part grammar. |
+| `site/replay.js` | JavaScript | Loads the WASM module, merges a refusal record's evidence channels, and renders the five-part utterance. |
 
 Build and verify each layer:
 
@@ -105,16 +109,17 @@ node --test site                        # browser replay engine tests
 
 The C build uses `-ffp-contract=off` (`/fp:precise` on MSVC) so a multiply and
 an add cannot be fused into an FMA. That is not a micro-optimisation; it is what
-keeps the last bit identical between Python, C, and WASM. `tests/test_fusion.py`
-compares the packed `(value, variance, mask)` bytes over a deterministic sweep.
-When no compiler is present, `fuse_fast()` falls back to the Python reference
-and the parity test is skipped rather than silently passing.
+keeps the last bit identical between Python, C, and WASM.
+`tests/test_fast_fusion.py` compares the packed `(value, variance, mask)` bytes
+over a deterministic sweep. When no compiler is present, `merge_fast()` falls
+back to the Python reference and the parity test is skipped rather than silently
+passing.
 
 The browser side is logic only. There is no HTML or CSS in this phase: the
-replay engine is a module that takes a `RefusalRecord`, fuses its evidence
-channels, and returns the normative five-part utterance described in
-[docs/40-refusal.md](docs/40-refusal.md). The detailed ABI and record shape are
-in [docs/60-sensorium.md](docs/60-sensorium.md).
+replay engine is a module that takes a `RefusalRecord`, renders the same
+five-part utterance as `RefusalRecord.utterance()`, and merges optional
+`evidence.channels` through the WASM loop. The detailed ABI and record shape are
+in [docs/70-sensorium.md](docs/70-sensorium.md).
 
 ## The loop
 
@@ -162,12 +167,13 @@ After that table, the point should be clear: this is not another JARVIS with a d
 
 ## What is not here yet, and why
 
-- **The refusal machine** (`negotiation/`). It requires a live intention to contradict. The intention layer landed in this build, so the refusal machine is next. The browser replay engine already renders the five-part grammar from a `RefusalRecord`; the Python state machine that produces those records is not implemented yet.
-- **The Pi rig** (`body/embodiments/rig_pi/`). It needs hardware. The port is four methods wide so it can be added without touching the core.
-- **The full self-model** (`cortex/selfmodel/`). The capability ledger records what fails. It does not yet answer questions about itself.
-- **Dialogue, voice, and UI.** The agent cannot speak. Refusals exist as a specification and a browser-side renderer, not as a spoken utterance.
+- **Refusal override and withdrawal** (`negotiation/`). The four-way decision, persistence, and replay are implemented. The override token, the `WITHDRAWN` transition, and repair-debt accounting are not; they need a dialogue counterpart and a notion of presence confidence.
+- **The Pi rig** (`body/embodiments/rig_pi/`). It needs hardware. The port is four methods wide so it can be added without touching the core, and the fusion adapter already accepts camera frames, PIR events, and microphone energy.
+- **Dialogue, voice, and UI.** The agent cannot speak. Refusals exist as structured records and a five-part utterance template, not as an utterance in the world. The browser replay engine is logic only: there is no HTML or CSS in this phase.
 
 ## Build order, if you want to contribute
+
+Steps 1, 3, and 5 landed in this build; steps 2, 4, and 6 remain.
 
 1. **Refusal state machine** in `negotiation/`. Success: a command that contradicts a live intention returns `REFUSING` with a reason and an alternative, and the session still replays.
 2. **Refusal persistence.** Success: refusal records land in SUBSTRATE-1 and `assert_agent_parity()` still passes on a session that contains one.

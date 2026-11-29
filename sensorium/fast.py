@@ -1,8 +1,8 @@
-"""Load the compiled fusion loop, with a graceful pure-Python fallback.
+"""Load the compiled channel-merge loop, with a pure-Python fallback.
 
 The library is built by `python -m sensorium.build_fast_fusion` and is loaded
 lazily on first use. A checkout without a compiler is still a working checkout:
-`fuse_fast()` silently uses the reference implementation, and `backend()`
+`merge_fast()` silently uses the reference implementation, and `backend()`
 reports which path is live. The test suite asserts that the compiled path, when
 present, produces byte-identical results; it does not require a compiler to
 run the rest of the suite.
@@ -15,9 +15,9 @@ import os
 from pathlib import Path
 from typing import Sequence
 
-from sensorium.fusion import FusedCell, _validate, fuse_arrays
+from sensorium.fusion.merge import FusedCell, _validate, merge_channels
 
-__all__ = ["backend", "fuse_fast", "library_path"]
+__all__ = ["backend", "library_path", "merge_fast"]
 
 _LIB_NAMES = ("_fast_fusion.dll", "_fast_fusion.dylib", "_fast_fusion.so")
 _loaded = False
@@ -70,16 +70,16 @@ def backend() -> str:
     return "c" if _load() is not None else "python"
 
 
-def fuse_fast(
+def merge_fast(
     values: Sequence[float],
     variances: Sequence[float],
     masks: Sequence[int],
 ) -> FusedCell:
-    """Fuse with the compiled loop when available, else the reference loop."""
+    """Merge with the compiled loop when available, else the reference loop."""
     count = _validate(values, variances, masks)
     library = _load()
     if library is None:
-        return fuse_arrays(values, variances, masks)
+        return merge_channels(values, variances, masks)
 
     doubles = ctypes.c_double * max(count, 1)
     words = ctypes.c_uint32 * max(count, 1)

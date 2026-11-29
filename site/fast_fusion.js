@@ -52,7 +52,7 @@ function makeFuse(exports, memory) {
     throw new Error("wasm module does not export u2030_fuse");
   }
 
-  function fuseArrays(values, variances, masks) {
+  function mergeArrays(values, variances, masks) {
     const count = values.length;
     if (variances.length !== count || masks.length !== count) {
       throw new Error("values, variances, and masks must have the same length");
@@ -107,12 +107,12 @@ function makeFuse(exports, memory) {
     };
   }
 
-  return { backend: "wasm", fuse: fuseArrays };
+  return { backend: "wasm", merge: mergeArrays };
 }
 
 /**
  * Load and cache the WASM fusion backend.
- * @returns {Promise<{backend: string, fuse: Function}>}
+ * @returns {Promise<{backend: string, merge: Function}>}
  */
 export async function loadFusion() {
   if (cached) return cached;
