@@ -19,7 +19,7 @@ toolchain, and all Python, C, and browser tests pass.
 | Local `main` vs `origin/main` | identical: ahead 0, behind 0 |
 | Tag target reachable from `origin/main` | yes |
 | CI run | https://github.com/ajaybe-ops/ultron-2030/actions/runs/46613356857 |
-| CI result | `success`, 10 of 10 jobs green |
+| CI result | `success`, 9 of 9 jobs green |
 | Test count | 204 passed |
 | Native backend | `c` (freshly compiled local library) |
 
@@ -142,7 +142,7 @@ claimed.
 - runs the browser replay tests via `node --test site/replay.test.mjs`;
 - includes a lint job.
 
-The audited run is green across all ten jobs:
+The audited run is green across all nine jobs:
 
 ```text
 WASM replay engine                      success
@@ -155,6 +155,10 @@ test (macos-latest, 3.11)               success
 test (macos-latest, 3.12)               success
 lint (ubuntu-latest, 3.11)              success
 ```
+
+This document and the Mermaid diagram fix were published after the audit in
+`8a2f375`; that commit is also green, in run 46619270215. The audited commit
+`7d7ddd0` remains an ancestor, and the tag target still precedes both.
 
 ## Reproduction
 
