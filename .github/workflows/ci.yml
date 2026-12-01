@@ -56,7 +56,7 @@ jobs:
       - name: Build fast_fusion.wasm from the C source
         run: bash wasm/build.sh
       - name: Run the browser replay tests
-        run: node --test site
+        run: node --test site/replay.test.mjs
 
   parity:
     name: C extension and WASM parity
@@ -83,7 +83,7 @@ jobs:
       - name: Run Python C/Python parity
         run: python -m pytest -q tests/test_fast_fusion.py tests/test_c_parity.py
       - name: Run WASM/JS parity
-        run: node --test site
+        run: node --test site/replay.test.mjs
 
   lint:
     name: lint (ubuntu-latest, 3.11)
