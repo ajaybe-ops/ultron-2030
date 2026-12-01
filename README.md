@@ -144,6 +144,17 @@ five-part utterance as `RefusalRecord.utterance()`, and merges optional
 `evidence.channels` through the WASM loop. The detailed ABI and record shape are
 in [docs/70-sensorium.md](docs/70-sensorium.md).
 
+### Viewing the replay page
+
+`site/index.html` renders a refusal record as five cards (state, subject, reason, alternative, counter-offer) using `replayRefusal` from `replay.js`. It currently uses a hardcoded sample record. Browsers block module imports from `file://`, so serve the folder first:
+
+```bash
+cd site
+python -m http.server 8000
+```
+
+Then open `http://localhost:8000/index.html`.
+
 ## The loop
 
 ```mermaid

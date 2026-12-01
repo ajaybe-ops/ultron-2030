@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ULTRON-2030 Replay</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+      font-family: system-ui, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+    }
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.4rem;
+      margin-bottom: 0.25rem;
+    }
+    .subtitle {
+      color: #8b949e;
+      margin-top: 0;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .label {
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #8b949e;
+      margin-bottom: 0.25rem;
+    }
+    .value {
+      font-size: 1.05rem;
+    }
+    .state .value {
+      color: #f85149;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ULTRON-2030 Refusal Replay</h1>
+    <p class="subtitle">What the agent said, and why.</p>
+    <div id="output"></div>
+  </main>
+
+  <script type="module">
+    import { replayRefusal } from "./replay.js";
+
+    const record = {
+      state: "REFUSING",
+      subject: "go to cell grid:42",
+      reason: "power margin would breach floor",
+      tick: 12,
+      alternative: "rest first",
+      counter_offer: "ask again after power recovers"
+    };
+
+    const labels = ["State", "Subject", "Reason", "Alternative", "Counter-offer"];
+    const result = await replayRefusal(record);
+    const output = document.getElementById("output");
+
+    result.parts.forEach((text, index) => {
+      const card = document.createElement("div");
+      card.className = index === 0 ? "card state" : "card";
+
+      const label = document.createElement("div");
+      label.className = "label";
+      label.textContent = labels[index];
+
+      const value = document.createElement("div");
+      value.className = "value";
+      value.textContent = text;
+
+      card.append(label, value);
+      output.append(card);
+    });
+  </script>
+</body>
+</html>
+
