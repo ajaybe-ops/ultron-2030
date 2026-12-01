@@ -28,6 +28,7 @@ from __future__ import annotations
 from typing import Any, Iterator, Mapping, Sequence
 
 from body.embodiments.gridworld import GridWorld
+from body.embodiments.pi_rig import PiRig
 from body.types import Snapshot
 from cortex.arbitration.config import ArbitrationConfig
 from cortex.arbitration.engine import Engine
@@ -40,7 +41,7 @@ from runtime.tick import agent_tick, canonical_bytes, execute_tick
 
 __all__ = ["Replay", "ReplayDivergence", "ReplayError"]
 
-DEFAULT_BODIES: dict[str, type] = {"GridWorld": GridWorld}
+DEFAULT_BODIES: dict[str, type] = {"GridWorld": GridWorld, "PiRig": PiRig}
 
 
 class ReplayError(RuntimeError):

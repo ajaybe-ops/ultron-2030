@@ -8,7 +8,7 @@ An embodied, self-directed agent that generates its own goals from three intrins
 ![c](https://img.shields.io/badge/C-native%20fusion-blue)
 ![wasm](https://img.shields.io/badge/WASM-replay%20engine-purple)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![status](https://img.shields.io/badge/status-phase%203-orange)
+![status](https://img.shields.io/badge/status-v1.0.0-green)
 
 ## The premise
 
@@ -22,7 +22,7 @@ Every system that has called itself Ultron, or JARVIS, or anything else with a c
 | `body/port.py` | The four-method Body contract: `sense()`, `actuate()`, `declare_affordances()`, `margins()`. | implemented |
 | `body/types.py` | `Snapshot`, `Cell`, `Margins` with floors, `Affordance`, `ActionResult`, canonical bytes. | implemented |
 | `body/embodiments/gridworld.py` | A deterministic 10×10 body with vision and proximity, real per-cell residuals, five finite margins, and exact state serialisation. | implemented |
-| `body/embodiments/rig_pi/` | The Raspberry Pi embodiment. | not started |
+| `body/embodiments/pi_rig/` | The Raspberry Pi embodiment: four-method port compliance, camera/PIR/microphone adapters, graceful degradation when hardware or packages are absent, and fusion parity with the gridworld. | implemented |
 | `cortex/goal.py` | `Goal`: the candidate record a drive emits and arbitration scores. | implemented |
 | `cortex/drives/` | D1 epistemic (residual + frontier variance), D2 homeostatic (worst margin, VITAL mode), D3 legibility (quiet when no presence is sensed). | implemented |
 | `cortex/arbitration/` | Scoring, affordance and viability filters, asymmetric commit/preempt thresholds, DRIFT, and the VITAL override. | implemented |
@@ -34,13 +34,17 @@ Every system that has called itself Ultron, or JARVIS, or anything else with a c
 | `site/` | The browser replay engine: loads the WASM sensorium, replays a `RefusalRecord`, and renders the same five-part utterance as `RefusalRecord.utterance()`. No HTML or CSS yet. | implemented |
 | `wasm/` | Emscripten-first build script for `sensorium/fast_fusion.c`, with zig and WAT fallbacks for machines without emcc. | implemented |
 | `negotiation/` | The refusal protocol: pure four-way decision, persisted state machine, structured record, byte-identical replay. | implemented |
+| `protocol/` | ULTRA-LINK-1: two sovereign agents exchange commands and decisions, validate frames at the boundary, and negotiate structured counter-offers without exposing margins, intentions, or clocks. | implemented |
+| `dialogue/` | Strict text ingress, canonical egress, and the turn that logs both directions and speaks the refusal record unchanged. Optional `pyttsx3` output; a parse error is a turn, not a refusal. | implemented |
 | `runtime/tick/` | `agent_tick()`: sense → arbitrate → act → record. The real loop. | implemented |
 | `runtime/boot/` | Warm start: rebuilds the engine, ledger, drive states, and any live intention from the log. | implemented |
 | `runtime/session/` | `run_session()`: runs N ticks and persists tick, drive, and intention records. | implemented |
 | `lab/replay/` | Re-executes a session and asserts byte-identity; reports the first diverging tick and field. | implemented |
 | `lab/parity/` | Tensor-shape parity across replays and fresh bodies; `assert_agent_parity()` for agent sessions. | implemented |
-| `tests/` | Pytest suite, including a 200-tick loop, its byte-identical replay, the refusal machine, the self-model, layered parity, and C/Python merge parity. `site/` adds Node tests for the WASM replay engine. | implemented |
-| `docs/` | Normative specifications: [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md), [60-selfmodel.md](docs/60-selfmodel.md), [70-sensorium.md](docs/70-sensorium.md). | specified |
+| `lab/multi_parity.py` | The multi-agent oracle: a remote decision must be byte-identical to the responder's local `decide()`, replay from its own inputs, and leave the responder's state unchanged. | implemented |
+| `ultron_2030/` | Release metadata: `__version__ = "1.0.0"` and the canonical wire-protocol name. | implemented |
+| `tests/` | Pytest suite, including a 200-tick loop, its byte-identical replay, the refusal machine, the self-model, layered parity, C/Python merge parity, and the multi-agent adversarial suite. `site/` adds Node tests for the WASM replay engine. | implemented |
+| `docs/` | Normative specifications: [ARCHITECTURE.md](docs/ARCHITECTURE.md), [40-refusal.md](docs/40-refusal.md), [50-substrate-format.md](docs/50-substrate-format.md), [60-selfmodel.md](docs/60-selfmodel.md), [70-sensorium.md](docs/70-sensorium.md), [80-dialogue.md](docs/80-dialogue.md), and [LIMITATIONS.md](docs/LIMITATIONS.md). | specified |
 | `MANIFESTO.md`, `CONSTITUTION.md` | Normative prose: the premise and the invariants. | specified |
 
 ## Quick start
@@ -147,11 +151,33 @@ flowchart LR
 
 **Absence is represented, not omitted.** A modality that stops reporting leaves cells with decaying freshness, a frozen observation time, and rising variance. A body cannot lie by saying nothing, and a drive can tell the difference between "the room is empty" and "I stopped looking".
 
-**Refusal is an architectural primitive.** It is not a filter over text and not a policy file. It is a comparison between a command and a live intention, using the same scores that produced the intention. That is why the refusal machine is not in this build: it needs an intention to contradict, and the intention layer had to exist first. The normative version is [docs/40-refusal.md](docs/40-refusal.md).
+**Refusal is an architectural primitive.** It is not a filter over text and not a policy file. It is a comparison between a command and a live intention, using the same scores that produced the intention. That is why the refusal machine was built after the intention layer: it needs an intention to contradict before it can defend one. The normative version is [docs/40-refusal.md](docs/40-refusal.md).
 
 **Replay determinism is the ground truth.** Every layer is allowed to be complicated; none is allowed to be unrepeatable. `lab/replay` re-executes a session from the log and compares canonical bytes, and the 200-tick agent session is part of the test suite. If a change makes the log unreplayable, the change is wrong regardless of how good the behaviour looks.
 
 The substrate's own contract is in [docs/50-substrate-format.md](docs/50-substrate-format.md); the invariants are in [CONSTITUTION.md](CONSTITUTION.md).
+
+## Multi-agent protocol
+
+Two ULTRON-2030 instances connect as sovereign peers over ULTRA-LINK-1. A peer may send a `Command`; it may not send margins, an intention, a self-model, a drive pressure, or a clock update. The responder evaluates the command with its own `RefusalMachine` and answers with the same five-part utterance it would use locally. A floor breach is refused with a `REST` counter-offer, a live lease with the same command at its expiry, and repetition with `CONTESTED`.
+
+The proof is not a promise. `lab.multi_parity` compares every remote record byte for byte with a direct local `decide()`, replays it from its own inputs, and asserts the responder's state is unchanged. Malformed frames, negative costs, unknown verbs, and replayed sequences are rejected at the boundary. The transport is in-process and digest-checked, not authenticated; see [docs/LIMITATIONS.md](docs/LIMITATIONS.md). The full map is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+```mermaid
+sequenceDiagram
+    participant A as Agent A
+    participant B as Agent B (own margins, intention, clock)
+    A->>B: COMMAND (validated JSON frame)
+    B->>B: RefusalMachine.receive(command)
+    alt accepted
+        B-->>A: DECISION (ACCEPT, five-part utterance)
+    else refused or deferred
+        B-->>A: DECISION (record + CounterOffer)
+        A->>B: counter command at not_before
+        B->>B: re-decide against its own state
+    end
+    Note over A,B: every record replays; B state is unchanged by the frame
+```
 
 ## Five projects this deliberately rejects
 
@@ -167,18 +193,19 @@ After that table, the point should be clear: this is not another JARVIS with a d
 
 ## What is not here yet, and why
 
-- **Refusal override and withdrawal** (`negotiation/`). The four-way decision, persistence, and replay are implemented. The override token, the `WITHDRAWN` transition, and repair-debt accounting are not; they need a dialogue counterpart and a notion of presence confidence.
-- **The Pi rig** (`body/embodiments/rig_pi/`). It needs hardware. The port is four methods wide so it can be added without touching the core, and the fusion adapter already accepts camera frames, PIR events, and microphone energy.
-- **Dialogue, voice, and UI.** The agent cannot speak. Refusals exist as structured records and a five-part utterance template, not as an utterance in the world. The browser replay engine is logic only: there is no HTML or CSS in this phase.
+- **Refusal override and withdrawal** (`negotiation/`). The four-way decision, persistence, and replay are implemented. The override token, the `WITHDRAWN` transition, and repair-debt accounting are not; they need a notion of presence confidence before a second party can overrule a refusal.
+- **Networked multi-agent transport.** The protocol is real and parity-tested, but the v1.0.0 transport is in-process and synchronous. There is no socket server, authentication, encryption, discovery, or multi-hop routing; the JSON frame format is ready for a transport, and the omissions are listed in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+- **Physical Pi validation.** The rig (`body/embodiments/pi_rig/`) satisfies the port and passes parity tests with injected camera and PIR readings. The `picamera2` and `RPi.GPIO` paths degrade cleanly when the packages are missing, but they have not been exercised on real hardware here.
+- **Voice input and UI.** Dialogue accepts typed text and can speak through optional `pyttsx3`; there is no microphone, wake word, or user interface. The browser replay engine is logic only: there is no HTML or CSS in this phase.
 
 ## Build order, if you want to contribute
 
-Steps 1, 3, and 5 landed in this build; steps 2, 4, and 6 remain.
+All six local steps landed in Phase 3, and Phase 4 added the peer protocol. What remains is override/withdrawal, a networked authenticated transport, physical Pi validation, and voice input or a UI.
 
 1. **Refusal state machine** in `negotiation/`. Success: a command that contradicts a live intention returns `REFUSING` with a reason and an alternative, and the session still replays.
 2. **Refusal persistence.** Success: refusal records land in SUBSTRATE-1 and `assert_agent_parity()` still passes on a session that contains one.
 3. **Shared fusion stage** in `sensorium/fusion/`. Success: the gridworld's `sense()` delegates to it and the recorded bytes do not change.
-4. **Pi embodiment** in `body/embodiments/rig_pi/`. Success: the same core runs it with no core changes, and parity holds against the gridworld's tensor shape.
+4. **Pi embodiment** in `body/embodiments/pi_rig/`. Success: the same core runs it with no core changes, and parity holds against the gridworld's tensor shape.
 5. **Self-model** in `cortex/selfmodel/`. Success: the agent answers "what can I not do" from the ledger, with evidence and timestamps.
 6. **Dialogue layer.** Success: a refusal is spoken with the tick, the margin that would be breached, and the alternative on offer.
 
@@ -190,12 +217,43 @@ Run the suite:
 python -m pytest -q
 ```
 
+Optional extras:
+
+```bash
+pip install -e ".[test]"    # pytest
+pip install -e ".[pi]"      # picamera2 + RPi.GPIO on Linux only
+pip install -e ".[voice]"   # pyttsx3 speech output
+pip install -e ".[c-ext]"   # no Python packages; build the native kernel below
+python -m sensorium.build_fast_fusion
+```
+
 Verify a recorded agent session:
 
 ```python
 from lab.parity import assert_agent_parity
 assert_agent_parity("run/agent-001")   # any path you passed to run_session()
 ```
+
+Run two agents against each other:
+
+```python
+from body.types import Margins
+from negotiation.state import Command
+from protocol.agent_link import AgentLink, negotiate
+
+healthy = Margins(power=0.8, thermal=0.8, compute=0.8, storage=0.8,
+                  sensor_liveness=1.0)
+a = AgentLink("A", margins=healthy)
+b = AgentLink("B", margins=Margins(power=0.2, thermal=0.8, compute=0.8,
+                                   storage=0.8, sensor_liveness=1.0))
+a.connect(b)
+result = negotiate(a, b, Command("MOVE", params={"dx": 1, "dy": 0},
+                                 cost={"power": 0.01}, tick=1))
+print(result.messages[0].record.utterance())   # five-part refusal
+print(result.accepted, result.final.record.state)
+```
+
+`ultron-2030` is the v1.0.0 release; see [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md). The known gaps are in [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 **Add a body** without touching the core: subclass `body.port.Body`, implement the four methods, make `state_dict()`/`from_state()` exact, and register the class in `DEFAULT_BODIES` in `lab/replay/__init__.py`.
 

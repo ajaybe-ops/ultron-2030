@@ -10,9 +10,9 @@ cross-layer parity in [`tests/test_layer_parity.py`](../tests/test_layer_parity.
 
 Not yet implemented: introspection beyond capability (the agent cannot yet
 answer "what am I like" or "why did I do that"), a narrative self-report, and
-the dialogue layer that would speak either. The capability ledger remains the
-arbiter of *affordances*; the self-model is the answer to *can I?* for the
-refusal machine.
+spoken narration of either (the dialogue layer can speak refusals, not the
+self-model). The capability ledger remains the arbiter of *affordances*; the
+self-model is the answer to *can I?* for the refusal machine.
 
 ## What it is
 

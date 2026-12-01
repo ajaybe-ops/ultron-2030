@@ -89,13 +89,26 @@ with floating-point contraction disabled. A backend is correct only when
 sweep; "close enough" is a replay divergence waiting to happen. The WASM module
 is built from the same C source and consumed by `site/replay.js`.
 
+## Adding a peer protocol feature
+
+1. Put the frame in `protocol/agent_link.py`; validate it at the boundary
+   before `decide()` sees it.
+2. Never add a remote setter for margins, intention, self-model, pressures, or
+   clock. A peer may send a command, not state.
+3. Add the adversarial case to `lab.multi_parity.manipulation_suite()` and keep
+   `assert_multi_agent_parity` green.
+4. Record the packet in SUBSTRATE-1 as `kind="link"` if it changes the decision
+   path, and extend `docs/ARCHITECTURE.md`.
+
 ## Out of scope for now
 
-Refusal override and withdrawal (`negotiation/`), the Pi rig
-(`body/embodiments/rig_pi/`), and the dialogue layer are specified but not
-implemented. Pull requests that add them are welcome in that order; pull
-requests that add a fourth drive or a second embodiment before the refusal
-machine's override path exists are premature.
+Refusal override and withdrawal (`negotiation/`), a networked authenticated
+transport for `protocol/`, physical validation of the Pi rig
+(`body/embodiments/pi_rig/`), and voice input or a UI remain. The rig and the
+dialogue layer are implemented and tested with injected sensors and typed text;
+a physical rig and a microphone are still needed to exercise the hardware and
+speech-recognition paths. Pull requests that add a fourth drive or another new
+embodiment before the refusal machine's override path exists are premature.
 
 ## Commit messages
 

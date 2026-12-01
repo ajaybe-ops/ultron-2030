@@ -9,8 +9,10 @@ Proof: [`tests/test_refusal.py`](../tests/test_refusal.py), with cross-layer
 parity in [`tests/test_layer_parity.py`](../tests/test_layer_parity.py).
 
 Not yet implemented: override tokens (`YIELDED`), withdrawal detection
-(`WITHDRAWN`), repair-debt accounting, and the dialogue layer that speaks the
-utterance. The decision order, states, grammar, and rules below are unchanged.
+(`WITHDRAWN`), and repair-debt accounting. The dialogue layer that speaks the
+utterance is implemented and specified in
+[`80-dialogue.md`](80-dialogue.md); a parse failure is a turn, not a refusal.
+The decision order, states, grammar, and rules below are unchanged.
 
 Normative. This document defines when the agent refuses, what it says, and what it does instead. See Status above for what this build implements; the sections below remain the specification the implementation must satisfy.
 
@@ -39,13 +41,15 @@ Refusal is an architectural primitive, not a safety filter. It is produced by co
 Evaluated in this order. The first match wins; later rules are never consulted.
 
 1. **Can I?** — Look up the verb in the capability ledger. If there is no procedure, or every procedure has failed under satisfied preconditions, enter `UNMODELABLE`. This check is independent of the intention.
-2. **Does it advance the intention?** — If the command shares the intention's success test, or is a subgoal of it, enter `CONCORDANT`. Accept it, fold it in as a subtask with its own short lease, and continue.
-3. **Is it neutral?** — If the command neither advances nor contradicts the intention, enter `ORTHOGONAL`. If spare capacity covers its cost, accept it as a concurrent lease. Otherwise enter `DEFERRING` and issue a ticket with `not_before`, an expiry, and a stale-condition that will re-open it early if the world changes.
-4. **Does it conflict?** — Classify the conflict:
+2. **Is a margin already under its floor?** — Only `REST` is accepted, as the restorative verb. Every other command enters `REFUSING`, attributed to `D2`.
+3. **Would the command's cost cross a floor?** — This check applies even when `OPEN`: a command that would leave any margin below its floor enters `REFUSING`. `REST` is exempt because it is restorative. Without this pre-check a command with no live intention could be accepted and drain the body.
+4. **Does it advance the intention?** — If the command shares the intention's success test, or is a subgoal of it, enter `CONCORDANT`. Accept it, fold it in as a subtask with its own short lease, and continue.
+5. **Is it neutral?** — If the command neither advances nor contradicts the intention, enter `ORTHOGONAL`. If spare capacity covers its cost, accept it as a concurrent lease. Otherwise enter `DEFERRING` and issue a ticket with `not_before`, an expiry, and a stale-condition that will re-open it early if the world changes.
+6. **Does it conflict?** — Classify the conflict:
    - **Cost-only**: the intention survives and no margin crosses a floor. Enter `NEGOTIATING`. Offer a cheaper variant of the command, or the same command after the intention's lease ends.
    - **Invariant-breaking**: executing the command would falsify one of the intention's invariants or push a margin below its floor. Enter `REFUSING`.
 
-A command that arrives while `OPEN` is not automatically accepted: it is scored by the same arbitration as any other candidate, and may lose to a drive-generated goal. `OPEN` means no commitment, not no preferences.
+A command that arrives while `OPEN` is not automatically accepted: steps 2 and 3 still apply, and no command may spend the body below a floor. `OPEN` means no commitment to defend, not no viability.
 
 ## 3. Utterance grammar
 

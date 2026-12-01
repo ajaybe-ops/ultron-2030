@@ -4,13 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ultron-2030"
-version = "0.1.0"
-description = "ULTRON-2030: SUBSTRATE-1, body port, gridworld embodiment, drives, arbitration, intentions, replay."
+version = "1.0.0"
+description = "ULTRON-2030: an embodied agent with SUBSTRATE-1, refusal, dialogue, byte-identical replay, and a multi-agent protocol."
 requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Hardware extras are Linux-only; importing the rig on a laptop with these
+# missing is supported and tested, so they are never runtime requirements.
+pi = [
+    "picamera2>=0.3; sys_platform == 'linux'",
+    "RPi.GPIO>=0.7; sys_platform == 'linux'",
+]
+# pip cannot install a C compiler. This extra is the declaration that the
+# native fusion backend is optional; build it with
+# `python -m sensorium.build_fast_fusion`. Without it, merge_fast() uses the
+# Python reference.
+c-ext = []
+voice = ["pyttsx3>=2.90"]
 
 [project.scripts]
 ultron-fuse-build = "sensorium.build_fast_fusion:main"
@@ -19,15 +31,18 @@ ultron-fuse-build = "sensorium.build_fast_fusion:main"
 packages = [
     "body",
     "body.embodiments",
+    "body.embodiments.pi_rig",
     "cortex",
     "cortex.arbitration",
     "cortex.drives",
     "cortex.intention",
     "cortex.selfmodel",
+    "dialogue",
     "lab",
     "lab.parity",
     "lab.replay",
     "negotiation",
+    "protocol",
     "runtime",
     "runtime.boot",
     "runtime.session",
@@ -36,6 +51,7 @@ packages = [
     "sensorium.fusion",
     "substrate",
     "substrate.format",
+    "ultron_2030",
 ]
 
 [tool.setuptools.package-data]

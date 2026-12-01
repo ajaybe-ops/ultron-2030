@@ -13,7 +13,7 @@ pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Status: substrate, body port, gridworld, drives, arbitration, intention, ledger, tick, boot, session, replay, parity, the refusal machine, the shared fusion stage, and the self-model are implemented; the Pi rig, refusal override and withdrawal, and the dialogue layer are not.
+Status (v1.0.0): substrate, body port, gridworld, drives, arbitration, intention, ledger, tick, boot, session, replay, parity, the refusal machine, the shared fusion stage, the self-model, the Pi rig, the dialogue layer, and the ULTRA-LINK-1 multi-agent protocol are implemented and tested. Refusal override and withdrawal, a networked authenticated transport, physical Pi validation, and voice input are not; those gaps are enumerated in `docs/LIMITATIONS.md`.
 
 Then run the agent for 50 ticks with no user input, from the repository root:
 

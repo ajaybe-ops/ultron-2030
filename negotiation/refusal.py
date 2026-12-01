@@ -14,12 +14,13 @@ The decision order is the protocol's (§2), first match wins:
 
 1. Can I? A verb the self-model has never succeeded at is ``UNMODELABLE``.
 2. Is a margin already under its floor? Only the restorative verb is accepted.
-3. No live intention? ``OPEN`` accepts.
-4. Does it advance the intention? ``CONCORDANT`` accepts.
-5. Same command, no new information? ``CONTESTED`` holds.
-6. Neither advances nor contradicts? ``ORTHOGONAL`` accepts if cheap, else
+3. Would the command's cost cross a floor? Refuse, even with no live intention.
+4. No live intention? ``OPEN`` accepts if viable.
+5. Does it advance the intention? ``CONCORDANT`` accepts.
+6. Same command, no new information? ``CONTESTED`` holds.
+7. Neither advances nor contradicts? ``ORTHOGONAL`` accepts if cheap, else
    ``DEFERRING`` with a ticket.
-7. Conflict. Invariant-breaking refuses; cost-only negotiates.
+8. Conflict. Invariant-breaking refuses; cost-only negotiates.
 """
 
 from __future__ import annotations
@@ -283,6 +284,54 @@ def decide(
             view=view,
         )
         return RefusalDecision(Decision.REFUSE_WITH_REASON, RefusalState.REFUSING, record)
+
+    # 2b. Cost viability. A command that would cross a floor is refused even
+    # when no intention is live. Without this check an OPEN agent accepts any
+    # spend, and a peer could drain a margin by sending a command the local
+    # loop would never have issued.
+    if command.verb != "REST":
+        crossing = [
+            (p, float(command.cost.get(p.margin, 0.0)))
+            for p in pressures
+            if float(command.cost.get(p.margin, 0.0)) > 0.0
+            and float(p.value) - float(command.cost.get(p.margin, 0.0))
+            < float(p.floor)
+        ]
+        if crossing:
+            worst, spend = min(
+                crossing,
+                key=lambda item: (
+                    item[0].value - item[1] - item[0].floor,
+                    item[0].name,
+                ),
+            )
+            reason = (
+                f"command would spend {spend:.3f} {worst.margin}, leaving "
+                f"{worst.value - spend:.3f} below its floor {worst.floor:.3f}"
+            )
+            record = _record(
+                command=command,
+                intention=intention,
+                snapshot=snapshot,
+                pressures=pressures,
+                outcome=Decision.REFUSE_WITH_REASON,
+                state=RefusalState.REFUSING,
+                outranking_drive=worst.name,
+                subject=f"invariant:{worst.margin}",
+                reason=reason,
+                alternative=(
+                    f"REST until {worst.margin} recovers, or reduce the spend"
+                ),
+                counter_offer=(
+                    f"re-evaluate at tick {command.tick + 1} or when "
+                    f"{worst.margin} >= {worst.floor:.3f}"
+                ),
+                margin=worst.margin,
+                view=view,
+            )
+            return RefusalDecision(
+                Decision.REFUSE_WITH_REASON, RefusalState.REFUSING, record
+            )
 
     # 3. No live intention: no commitment, but still preferences.
     if intention is None:
