@@ -206,7 +206,7 @@ sequenceDiagram
         A->>B: counter command at not_before
         B->>B: re-decide against its own state
     end
-    Note over A,B: every record replays; B state is unchanged by the frame
+    Note over A,B: every record replays, and B state is unchanged by the frame
 ```
 
 ## Five projects this deliberately rejects
