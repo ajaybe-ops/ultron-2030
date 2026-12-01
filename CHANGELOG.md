@@ -30,6 +30,8 @@ v1.0.0; earlier phases are recorded as the baseline that produced it.
 - Declared extras: `.[test]`, `.[pi]`, `.[c-ext]`, `.[voice]`.
 - Added `docs/ARCHITECTURE.md`, `docs/LIMITATIONS.md`, `CHANGELOG.md`, and
   `RELEASE_NOTES.md`.
+- Added `RELEASE_v1.0.0.md` as the canonical GitHub release text, and refreshed
+  the README version badge and multi-agent Quick Start.
 - Updated `README.md` and `MANIFESTO.md` for the v1.0.0 architecture.
 - Added a CI parity job that builds the native fusion library, builds the WASM
   module, runs the Python fusion/C parity tests, and runs `node --test site`.

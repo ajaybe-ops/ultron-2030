@@ -1,14 +1,15 @@
 # ULTRON-2030
 
-An embodied, self-directed agent that generates its own goals from three intrinsic drives, commits to them under a time-bounded lease, and keeps a log it can replay byte for byte. It is not an assistant.
-
 <!-- Test status comes from the ci.yml workflow; it is not hand-maintained. -->
 [![ci](https://github.com/ajaybe-ops/ultron-2030/actions/workflows/ci.yml/badge.svg)](https://github.com/ajaybe-ops/ultron-2030/actions/workflows/ci.yml)
+![version](https://img.shields.io/badge/version-1.0.0-blue)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![c](https://img.shields.io/badge/C-native%20fusion-blue)
 ![wasm](https://img.shields.io/badge/WASM-replay%20engine-purple)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![status](https://img.shields.io/badge/status-v1.0.0-green)
+
+An embodied, self-directed agent that generates its own goals from three intrinsic drives, commits to them under a time-bounded lease, and keeps a log it can replay byte for byte. It is not an assistant.
 
 ## The premise
 
@@ -88,6 +89,24 @@ for payload in payloads:
 ```
 
 The first line is `t=000 D2 REST -`: power is below its floor, so the homeostatic drive takes the body before curiosity gets a vote. By `t=006` D1 is observing cells. Nothing told it to.
+
+To exercise the multi-agent protocol, connect two `AgentLink` endpoints and send a `Command`. The responder evaluates it against its own margins, intention, and self-model; the frame cannot write those fields. The frame format, counter-offers, and byte-parity guarantees are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#4-the-multi-agent-protocol-ultra-link-1).
+
+```python
+from body.types import Margins
+from negotiation.state import Command
+from protocol.agent_link import AgentLink, negotiate
+
+healthy = Margins(power=0.8, thermal=0.8, compute=0.8, storage=0.8,
+                  sensor_liveness=1.0)
+a = AgentLink("A", margins=healthy)
+b = AgentLink("B", margins=Margins(power=0.2, thermal=0.8, compute=0.8,
+                                   storage=0.8, sensor_liveness=1.0))
+a.connect(b)
+result = negotiate(a, b, Command("MOVE", params={"dx": 1, "dy": 0},
+                                 cost={"power": 0.01}, tick=1))
+print(result.messages[0].record.utterance())
+```
 
 ## Phase 3: one loop, three runtimes
 
